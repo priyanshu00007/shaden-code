@@ -1,0 +1,26 @@
+DEVMIND AI QUICK START
+
+1. Extract this ZIP.
+2. Open the extracted devmind-ai folder in VS Code.
+3. Install Node.js 22 LTS and enable Corepack:
+   corepack enable
+4. Install pnpm if needed:
+   corepack prepare pnpm@10.0.0 --activate
+5. Install dependencies:
+   pnpm install
+6. Copy environment file:
+   cp apps/api/.env.example apps/api/.env
+   On Windows PowerShell:
+   Copy-Item apps/api/.env.example apps/api/.env
+7. Start infrastructure:
+   docker compose up -d postgres redis
+8. Start the API:
+   pnpm dev
+9. Open:
+   http://localhost:3001/health
+
+IMPORTANT:
+This is a starter scaffold. The API health route works, but authentication,
+database persistence, provider adapters, the agent loop, tool execution,
+sandboxing and frontend are documented implementation tasks, not finished
+features. Follow docs/BUILD_ROADMAP.md in sequence.
