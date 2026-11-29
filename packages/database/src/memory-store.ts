@@ -9,7 +9,6 @@ import type {
   MembershipRole,
   OrganizationSummary,
   ProjectRecord,
-  PublicUser,
   SessionRecord,
   TaskEventRecord,
   TaskListPage,
@@ -211,11 +210,7 @@ export function createMemoryStore(): MemoryStore {
       return project ? cloneProject(project) : null;
     },
 
-    async updateProjectForUser(
-      projectId: string,
-      userId: string,
-      input: UpdateProjectInput,
-    ) {
+    async updateProjectForUser(projectId: string, userId: string, input: UpdateProjectInput) {
       if (!accessibleProjectIds(userId).has(projectId)) {
         return null;
       }
@@ -324,10 +319,7 @@ export function createMemoryStore(): MemoryStore {
         .filter((task) => (filter.projectId ? task.projectId === filter.projectId : true))
         .filter((task) => (filter.status ? task.status === filter.status : true))
         .slice()
-        .sort(
-          (a, b) =>
-            b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
-        );
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
 
       const startIndex = filter.cursor
         ? matching.findIndex((task) => task.id === filter.cursor) + 1

@@ -32,12 +32,35 @@ pnpm db:migrate
 pnpm dev
 ```
 
-The API starter listens on `http://localhost:3001`.
+The API listens on `http://localhost:3001`; `pnpm dev` also starts the background task worker. The worker reads `DATABASE_URL` and `REDIS_URL` from its environment and falls back to the Docker Compose values, so no extra `.env` is required for local development.
+
+### Milestone 1 API surface
+
+```text
+POST   /api/v1/auth/register        create account + organization
+POST   /api/v1/auth/login           exchange email/password for a bearer token
+POST   /api/v1/auth/logout          revoke the current session
+GET    /api/v1/auth/me              current user and organizations
+
+GET    /api/v1/projects             list projects visible to the caller
+POST   /api/v1/projects             create a project
+GET    /api/v1/projects/:id         read a project
+PATCH  /api/v1/projects/:id         rename/describe a project
+DELETE /api/v1/projects/:id         delete a project
+
+POST   /api/v1/tasks                enqueue a task (202, or 200 on idempotent replay)
+GET    /api/v1/tasks                list tasks (filter by projectId/status, cursor pagination)
+GET    /api/v1/tasks/:id            read a task
+POST   /api/v1/tasks/:id/cancel     cancel a queued/running task
+GET    /api/v1/tasks/:id/events     SSE stream of durable task events
+```
+
+`POST /api/v1/tasks` accepts an optional `idempotency-key` header. The SSE stream requires the same bearer token and supports `Last-Event-ID` resume.
 
 ## 3. What to implement next
 
 Follow `docs/BUILD_ROADMAP.md` in order:
-1. Persistence for projects/tasks/conversations
+1. ~~Persistence for projects/tasks/conversations~~ (Milestone 1: tasks and events are durable)
 2. Model-provider adapters
 3. Agent loop with bounded iterations
 4. Tool registry and permission checks
@@ -55,9 +78,10 @@ Do not mount the host filesystem, Docker socket, cloud credentials, SSH keys, or
 ## 5. Repository map
 
 ```text
-apps/api                 Fastify HTTP API
-apps/worker              Background task worker (next implementation)
-packages/contracts       Shared types and schemas
+apps/api                 Fastify HTTP API (auth, projects, tasks, SSE)
+apps/worker              BullMQ task worker
+packages/contracts       Shared types and schemas (incl. task state machine)
+packages/database        Prisma schema, migrations, DataStore + in-memory test store
 packages/agent-runtime   Agent loop (next implementation)
 packages/providers       Provider adapters (next implementation)
 packages/toolkit         Tool registry and tools (next implementation)

@@ -8,11 +8,11 @@
 - [ ] CI runs typecheck/lint/tests (workflow added; first GitHub run pending)
 
 ## Core product
-- [ ] Authentication
-- [ ] Tenant/project authorization
-- [ ] Task persistence and state machine
-- [ ] Queue producer/worker
-- [ ] SSE event stream
+- [x] Authentication (opaque session tokens, scrypt password hashes)
+- [x] Tenant/project authorization (organization-scoped queries, 404 on foreign ids)
+- [x] Task persistence and state machine (atomic status transitions + durable seq-numbered events)
+- [x] Queue producer/worker (BullMQ; worker pipeline is a placeholder until the agent runtime lands)
+- [x] SSE event stream (Redis pub/sub + replay from `Last-Event-ID`)
 - [ ] Provider adapters
 - [ ] Agent loop with budgets
 - [ ] Tool registry

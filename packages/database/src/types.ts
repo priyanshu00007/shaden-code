@@ -153,10 +153,7 @@ export interface DataStore {
   deleteProjectForUser(projectId: string, userId: string): Promise<boolean>;
 
   createTask(input: CreateTaskInput): Promise<{ task: TaskRecord; event: TaskEventRecord }>;
-  findTaskByIdempotencyKey(
-    projectId: string,
-    idempotencyKey: string,
-  ): Promise<TaskRecord | null>;
+  findTaskByIdempotencyKey(projectId: string, idempotencyKey: string): Promise<TaskRecord | null>;
   findTaskForUser(taskId: string, userId: string): Promise<TaskRecord | null>;
   findTaskById(taskId: string): Promise<TaskRecord | null>;
   listTasksForUser(userId: string, filter: ListTasksFilter): Promise<TaskListPage>;

@@ -275,9 +275,7 @@ export class PrismaStore implements DataStore {
     return result.count > 0;
   }
 
-  async createTask(
-    input: CreateTaskInput,
-  ): Promise<{ task: TaskRecord; event: TaskEventRecord }> {
+  async createTask(input: CreateTaskInput): Promise<{ task: TaskRecord; event: TaskEventRecord }> {
     return this.prisma.$transaction(async (tx) => {
       const task = await tx.task.create({
         data: {
@@ -357,8 +355,7 @@ export class PrismaStore implements DataStore {
 
     return {
       tasks: page.map(toTaskRecord),
-      nextCursor:
-        hasMore && page.length > 0 ? (page[page.length - 1]?.id ?? null) : null,
+      nextCursor: hasMore && page.length > 0 ? (page[page.length - 1]?.id ?? null) : null,
     };
   }
 

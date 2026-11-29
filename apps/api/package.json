@@ -6,16 +6,15 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint src",
-    "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev"
+    "lint": "eslint src"
   },
   "dependencies": {
+    "@devmind/contracts": "workspace:*",
+    "@devmind/database": "workspace:*",
     "@fastify/cors": "^10.0.0",
-    "@fastify/rate-limit": "^10",
+    "@fastify/rate-limit": "^10.2.0",
     "@fastify/sensible": "^6.0.0",
-    "@prisma/client": "^6.0.0",
-    "bullmq": "^5",
+    "bullmq": "^5.34.0",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.0",
     "ioredis": "^5.4.2",
@@ -24,7 +23,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.0",
-    "prisma": "^6.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   }

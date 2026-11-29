@@ -21,6 +21,9 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+        env:
+          DATABASE_URL: postgresql://devmind:devmind_local_only@localhost:5432/devmind?schema=public
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check

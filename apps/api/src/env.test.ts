@@ -7,11 +7,19 @@ describe("parseEnv", () => {
       NODE_ENV: "development",
       HOST: "0.0.0.0",
       PORT: 3001,
+      DATABASE_URL: "postgresql://devmind:devmind_local_only@localhost:5432/devmind?schema=public",
+      REDIS_URL: "redis://localhost:6379",
+      SESSION_TTL_HOURS: 168,
     });
   });
 
   it("coerces a numeric PORT string", () => {
     expect(parseEnv({ PORT: "4100" }).PORT).toBe(4100);
+  });
+
+  it("coerces the session TTL and rejects a non-positive value", () => {
+    expect(parseEnv({ SESSION_TTL_HOURS: "24" }).SESSION_TTL_HOURS).toBe(24);
+    expect(() => parseEnv({ SESSION_TTL_HOURS: "0" })).toThrow();
   });
 
   it("rejects an unsupported NODE_ENV", () => {

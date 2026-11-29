@@ -7,15 +7,15 @@
     "pnpm": ">=10 <11"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @devmind/api dev",
+    "dev": "pnpm --parallel --filter @devmind/api --filter @devmind/worker dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "db:generate": "pnpm --filter @devmind/api prisma:generate",
-    "db:migrate": "pnpm --filter @devmind/api prisma:migrate"
+    "db:generate": "pnpm --filter @devmind/database prisma:generate",
+    "db:migrate": "pnpm --filter @devmind/database prisma:migrate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
