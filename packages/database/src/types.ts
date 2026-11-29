@@ -1,4 +1,4 @@
-import type { TaskEventType, TaskMode, TaskStatus } from "@devmind/contracts";
+import type { TaskEventType, TaskMode, TaskStatus, ToolCall } from "@devmind/contracts";
 
 export type MembershipRole = "owner" | "admin" | "member";
 
@@ -49,6 +49,7 @@ export interface TaskRecord {
   errorCode: string | null;
   errorMessage: string | null;
   eventSeq: number;
+  messageSeq: number;
   queuedAt: Date | null;
   startedAt: Date | null;
   completedAt: Date | null;
@@ -63,6 +64,43 @@ export interface TaskEventRecord {
   type: TaskEventType;
   payload: Record<string, unknown>;
   createdAt: Date;
+}
+
+export type MessageRole = "system" | "user" | "assistant" | "tool";
+
+export interface MessageRecord {
+  id: string;
+  taskId: string;
+  seq: number;
+  role: MessageRole;
+  content: string;
+  toolCalls: ToolCall[] | null;
+  toolCallId: string | null;
+  provider: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  createdAt: Date;
+}
+
+export interface TaskUsageRecord {
+  taskId: string;
+  inputTokens: number;
+  outputTokens: number;
+  modelCalls: number;
+  updatedAt: Date;
+}
+
+export interface AppendMessageInput {
+  taskId: string;
+  role: MessageRole;
+  content: string;
+  toolCalls: ToolCall[] | null;
+  toolCallId: string | null;
+  provider: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
 }
 
 export interface CreateAccountInput {
@@ -164,4 +202,14 @@ export interface DataStore {
     payload: Record<string, unknown>;
   }): Promise<TaskEventRecord>;
   listTaskEvents(taskId: string, afterSeq: number, limit: number): Promise<TaskEventRecord[]>;
+
+  appendMessage(input: AppendMessageInput): Promise<MessageRecord>;
+  listMessages(taskId: string, afterSeq: number, limit: number): Promise<MessageRecord[]>;
+  recordTaskUsage(input: {
+    taskId: string;
+    inputTokens: number;
+    outputTokens: number;
+    modelCalls: number;
+  }): Promise<TaskUsageRecord>;
+  findTaskUsage(taskId: string): Promise<TaskUsageRecord | null>;
 }

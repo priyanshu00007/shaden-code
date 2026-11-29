@@ -7,7 +7,7 @@ import type { AuthService } from "../auth/service.js";
 import type { TaskEventSubscriber } from "../events/task-events.js";
 import { HttpError, parseOrThrow } from "../http-errors.js";
 import type { TaskService } from "../services/task-service.js";
-import { toTaskEvent, toTaskResponse } from "../serializers.js";
+import { toMessageResponse, toTaskEvent, toTaskResponse } from "../serializers.js";
 
 const taskParamsSchema = z.object({
   taskId: z.string().uuid(),
@@ -94,7 +94,7 @@ export async function registerTaskRoutes(
     });
 
     return {
-      tasks: page.tasks.map(toTaskResponse),
+      tasks: page.tasks.map((task) => toTaskResponse(task)),
       nextCursor: page.nextCursor,
     };
   });
@@ -103,7 +103,21 @@ export async function registerTaskRoutes(
     const auth = requireAuth(request);
     const { taskId } = parseOrThrow(taskParamsSchema, request.params, "Invalid task id");
     const task = await deps.tasks.get(auth.userId, taskId);
-    return { task: toTaskResponse(task) };
+    const usage = await deps.store.findTaskUsage(task.id);
+    return { task: toTaskResponse(task, usage) };
+  });
+
+  app.get("/api/v1/tasks/:taskId/messages", { preHandler: guard }, async (request) => {
+    const auth = requireAuth(request);
+    const { taskId } = parseOrThrow(taskParamsSchema, request.params, "Invalid task id");
+
+    const task = await deps.store.findTaskForUser(taskId, auth.userId);
+    if (!task) {
+      throw new HttpError(404, "TASK_NOT_FOUND", "Task not found");
+    }
+
+    const messages = await deps.store.listMessages(task.id, 0, 200);
+    return { messages: messages.map(toMessageResponse) };
   });
 
   app.post("/api/v1/tasks/:taskId/cancel", { preHandler: guard }, async (request) => {

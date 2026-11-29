@@ -1,10 +1,18 @@
 import "dotenv/config";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { pino } from "pino";
-import { TASK_JOB_NAME, TASK_QUEUE_NAME, TaskJobDataSchema } from "@devmind/contracts";
+import { pino, type Logger } from "pino";
+import {
+  ProviderError,
+  TASK_JOB_NAME,
+  TASK_QUEUE_NAME,
+  TaskJobDataSchema,
+  type ProviderAdapter,
+} from "@devmind/contracts";
+import { createProviderFromConfig } from "@devmind/providers";
+import { ToolRegistry, echoTool } from "@devmind/toolkit";
 import { createPrismaClient, PrismaStore } from "@devmind/database";
-import { parseWorkerEnv } from "./env.js";
+import { parseWorkerEnv, type WorkerEnv } from "./env.js";
 import { createRedisTaskEventPublisher } from "./events.js";
 import { processTask } from "./processor.js";
 
@@ -13,6 +21,42 @@ const logger = pino({
   level: env.NODE_ENV === "production" ? "info" : "debug",
   name: "devmind-worker",
 });
+
+/**
+ * A misconfigured provider should fail individual tasks, not the whole worker.
+ * The key itself is never logged.
+ */
+function resolveProvider(config: WorkerEnv, log: Logger): ProviderAdapter {
+  if (config.AGENT_PROVIDER === "fake" && config.NODE_ENV === "production") {
+    throw new Error("AGENT_PROVIDER=fake is not allowed in production");
+  }
+
+  try {
+    return createProviderFromConfig({
+      AGENT_PROVIDER: config.AGENT_PROVIDER,
+      AGENT_MODEL: config.AGENT_MODEL,
+      OPENAI_BASE_URL: config.OPENAI_BASE_URL,
+      OLLAMA_BASE_URL: config.OLLAMA_BASE_URL,
+      ...(config.OPENAI_API_KEY ? { OPENAI_API_KEY: config.OPENAI_API_KEY } : {}),
+    });
+  } catch (error) {
+    if (error instanceof ProviderError && error.code === "not_configured") {
+      log.warn({ provider: config.AGENT_PROVIDER }, "provider is not configured");
+      return {
+        id: config.AGENT_PROVIDER,
+        model: config.AGENT_MODEL,
+        async *streamChat() {
+          throw error;
+          yield { type: "finished", finishReason: "completed" };
+        },
+      };
+    }
+    throw error;
+  }
+}
+
+const provider = resolveProvider(env, logger);
+const tools = new ToolRegistry([echoTool]);
 
 const prisma = createPrismaClient(env.DATABASE_URL);
 const store = new PrismaStore(prisma);
@@ -38,7 +82,15 @@ const worker = new Worker(
     const result = await processTask(data.taskId, {
       store,
       publisher,
-      stepDelayMs: env.TASK_STEP_DELAY_MS,
+      provider,
+      tools,
+      budgets: {
+        maxIterations: env.AGENT_MAX_ITERATIONS,
+        maxTotalTokens: env.AGENT_MAX_TOTAL_TOKENS,
+        timeoutMs: env.AGENT_TIMEOUT_MS,
+        maxOutputTokens: env.AGENT_MAX_OUTPUT_TOKENS,
+        maxPromptChars: env.AGENT_MAX_PROMPT_CHARS,
+      },
     });
 
     logger.info(
@@ -69,4 +121,12 @@ const shutdown = async (signal: string): Promise<void> => {
 process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
-logger.info({ queue: TASK_QUEUE_NAME, concurrency: env.TASK_CONCURRENCY }, "worker ready");
+logger.info(
+  {
+    queue: TASK_QUEUE_NAME,
+    concurrency: env.TASK_CONCURRENCY,
+    provider: provider.id,
+    model: provider.model,
+  },
+  "worker ready",
+);

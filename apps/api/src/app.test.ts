@@ -329,6 +329,42 @@ describe("projects and tasks", () => {
     expect(events.map((event) => event.type)).toContain("task.cancelled");
   });
 
+  it("returns an empty message list for a new task and hides foreign tasks", async () => {
+    const { app } = await buildTestApp();
+    const token = await register(app, "owner@example.com");
+    const otherToken = await register(app, "other@example.com", "Other Workspace");
+    const projectId = await createProject(app, token);
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { projectId, prompt: "Message list check" },
+    });
+    const taskId = (created.json() as { task: { id: string } }).task.id;
+
+    const messages = await app.inject({
+      method: "GET",
+      url: `/api/v1/tasks/${taskId}/messages`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(messages.statusCode).toBe(200);
+    expect(messages.json()).toEqual({ messages: [] });
+
+    const foreign = await app.inject({
+      method: "GET",
+      url: `/api/v1/tasks/${taskId}/messages`,
+      headers: { authorization: `Bearer ${otherToken}` },
+    });
+    expect(foreign.statusCode).toBe(404);
+
+    const anonymous = await app.inject({
+      method: "GET",
+      url: `/api/v1/tasks/${taskId}/messages`,
+    });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
   it("lists tasks with a project and status filter", async () => {
     const { app } = await buildTestApp();
     const token = await register(app, "owner@example.com");

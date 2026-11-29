@@ -10,8 +10,11 @@
     "lint": "eslint src"
   },
   "dependencies": {
+    "@devmind/agent-runtime": "workspace:*",
     "@devmind/contracts": "workspace:*",
     "@devmind/database": "workspace:*",
+    "@devmind/providers": "workspace:*",
+    "@devmind/toolkit": "workspace:*",
     "bullmq": "^5.34.0",
     "dotenv": "^16.4.7",
     "ioredis": "^5.4.2",

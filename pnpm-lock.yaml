@@ -78,12 +78,21 @@ importers:
 
   apps/worker:
     dependencies:
+      '@devmind/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@devmind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@devmind/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@devmind/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
+      '@devmind/toolkit':
+        specifier: workspace:*
+        version: link:../../packages/toolkit
       bullmq:
         specifier: ^5.34.0
         version: 5.81.6
@@ -110,6 +119,28 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  packages/agent-runtime:
+    dependencies:
+      '@devmind/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@devmind/toolkit':
+        specifier: workspace:*
+        version: link:../toolkit
+      zod:
+        specifier: ^3.24.0
+        version: 3.25.76
+    devDependencies:
+      '@devmind/providers':
+        specifier: workspace:*
+        version: link:../providers
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
   packages/contracts:
     dependencies:
       zod:
@@ -131,6 +162,38 @@ importers:
       prisma:
         specifier: ^6.0.0
         version: 6.19.3(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
+  packages/providers:
+    dependencies:
+      '@devmind/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      zod:
+        specifier: ^3.24.0
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
+  packages/toolkit:
+    dependencies:
+      '@devmind/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      zod:
+        specifier: ^3.24.0
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.7
       typescript:
         specifier: ^5.7.0
         version: 5.9.3

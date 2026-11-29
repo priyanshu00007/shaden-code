@@ -1,17 +1,21 @@
 import {
   canTransitionTask,
   isTerminalTaskStatus,
+  type ProviderAdapter,
   type TaskEventType,
   type TaskStatus,
 } from "@devmind/contracts";
 import type { DataStore, TaskEventRecord, TaskRecord, TaskStatusPatch } from "@devmind/database";
+import { runAgent, type AgentBudgets, type AgentSink } from "@devmind/agent-runtime";
+import type { ToolRegistry } from "@devmind/toolkit";
 import type { TaskEventPublisher } from "./events.js";
 
 export interface ProcessTaskDeps {
   store: DataStore;
   publisher: TaskEventPublisher;
-  stepDelayMs?: number;
-  sleep?: (ms: number) => Promise<void>;
+  provider: ProviderAdapter;
+  tools: ToolRegistry;
+  budgets: AgentBudgets;
 }
 
 export interface ProcessTaskResult {
@@ -19,42 +23,8 @@ export interface ProcessTaskResult {
   processed: boolean;
 }
 
-interface PipelineStep {
-  status: TaskStatus;
-  eventType: TaskEventType;
-  note: string;
-}
-
-/**
- * Milestone 1 has no agent runtime yet. These stages exercise the real task
- * lifecycle, persistence and streaming path with an explicit placeholder note,
- * so the plumbing is verifiable before model calls are added.
- */
-const PIPELINE: readonly PipelineStep[] = [
-  {
-    status: "planning",
-    eventType: "task.status_changed",
-    note: "Task loaded. Planning is a placeholder until the agent runtime lands.",
-  },
-  {
-    status: "running",
-    eventType: "task.status_changed",
-    note: "Placeholder run: no model calls or tools are executed in Milestone 1.",
-  },
-  {
-    status: "verifying",
-    eventType: "task.status_changed",
-    note: "Placeholder verification: no commands are executed in Milestone 1.",
-  },
-];
-
-export const PLACEHOLDER_SUMMARY =
-  "Milestone 1 placeholder run finished. No agent, tool or verification work was executed.";
-
-const defaultSleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+export const VERIFICATION_NOTE =
+  "Verification runs in Milestone 4; no commands, tests or sandboxes were executed.";
 
 async function transition(
   deps: ProcessTaskDeps,
@@ -89,13 +59,43 @@ async function transition(
   return updated;
 }
 
+function createSink(deps: ProcessTaskDeps, taskId: string): AgentSink {
+  return {
+    async appendMessage(message) {
+      await deps.store.appendMessage({ taskId, ...message });
+    },
+    async recordUsage(usage) {
+      await deps.store.recordTaskUsage({
+        taskId,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        modelCalls: 1,
+      });
+    },
+    async emit(type, payload) {
+      const event = await deps.store.appendTaskEvent({ taskId, type, payload });
+      await deps.publisher.publish(taskId, event);
+    },
+    async isCancelled() {
+      const latest = await deps.store.findTaskById(taskId);
+      return latest === null || latest.status === "cancelled";
+    },
+  };
+}
+
+async function currentStatus(
+  deps: ProcessTaskDeps,
+  taskId: string,
+  fallback: TaskStatus,
+): Promise<TaskStatus> {
+  const latest = await deps.store.findTaskById(taskId);
+  return latest?.status ?? fallback;
+}
+
 export async function processTask(
   taskId: string,
   deps: ProcessTaskDeps,
 ): Promise<ProcessTaskResult> {
-  const sleep = deps.sleep ?? defaultSleep;
-  const delay = deps.stepDelayMs ?? 0;
-
   const task = await deps.store.findTaskById(taskId);
   if (!task) {
     throw new Error(`Task ${taskId} not found`);
@@ -104,54 +104,88 @@ export async function processTask(
     return { status: task.status, processed: false };
   }
 
-  for (const step of PIPELINE) {
-    const latest = await deps.store.findTaskById(taskId);
-    if (!latest) {
-      throw new Error(`Task ${taskId} disappeared while processing`);
-    }
-    if (isTerminalTaskStatus(latest.status)) {
-      return { status: latest.status, processed: false };
-    }
+  const planning = await transition(
+    deps,
+    task,
+    "planning",
+    "task.status_changed",
+    { status: "planning" },
+    { startedAt: new Date() },
+  );
+  if (!planning) {
+    return { status: await currentStatus(deps, taskId, task.status), processed: false };
+  }
 
-    const next = await transition(
+  const running = await transition(deps, planning, "running", "task.status_changed", {
+    status: "running",
+  });
+  if (!running) {
+    return { status: await currentStatus(deps, taskId, planning.status), processed: false };
+  }
+
+  const controller = new AbortController();
+  const result = await runAgent({
+    taskId,
+    projectId: task.projectId,
+    prompt: task.prompt,
+    mode: task.mode,
+    provider: deps.provider,
+    tools: deps.tools,
+    sink: createSink(deps, taskId),
+    budgets: deps.budgets,
+    signal: controller.signal,
+  });
+
+  if (result.status === "cancelled") {
+    return { status: await currentStatus(deps, taskId, "cancelled"), processed: false };
+  }
+
+  if (result.status === "failed" || result.status === "budget_exceeded") {
+    const errorCode = result.errorCode ?? "AGENT_FAILED";
+    const target: TaskStatus = result.status === "failed" ? "failed" : "budget_exceeded";
+    const failed = await transition(
       deps,
-      latest,
-      step.status,
-      step.eventType,
-      { status: step.status, note: step.note },
-      step.status === "planning" ? { startedAt: new Date() } : undefined,
+      running,
+      target,
+      "task.failed",
+      { status: target, code: errorCode, message: result.errorMessage },
+      {
+        completedAt: new Date(),
+        summary: result.summary,
+        errorCode,
+        errorMessage: result.errorMessage,
+      },
     );
-
-    if (!next) {
-      const current = await deps.store.findTaskById(taskId);
-      return { status: current?.status ?? "failed", processed: false };
+    if (!failed) {
+      return { status: await currentStatus(deps, taskId, target), processed: false };
     }
-
-    if (delay > 0) {
-      await sleep(delay);
-    }
+    return { status: target, processed: true };
   }
 
-  const latest = await deps.store.findTaskById(taskId);
-  if (!latest) {
-    throw new Error(`Task ${taskId} disappeared while processing`);
-  }
-  if (isTerminalTaskStatus(latest.status)) {
-    return { status: latest.status, processed: false };
+  const verifying = await transition(deps, running, "verifying", "verification.started", {
+    status: "verifying",
+    note: VERIFICATION_NOTE,
+  });
+  if (!verifying) {
+    return { status: await currentStatus(deps, taskId, running.status), processed: true };
   }
 
   const completed = await transition(
     deps,
-    latest,
+    verifying,
     "completed",
     "task.completed",
-    { status: "completed", summary: PLACEHOLDER_SUMMARY, placeholder: true },
-    { completedAt: new Date(), summary: PLACEHOLDER_SUMMARY },
+    {
+      status: "completed",
+      summary: result.summary,
+      iterations: result.iterations,
+      totalTokens: result.totalTokens,
+      verification: "not_executed",
+    },
+    { completedAt: new Date(), summary: result.summary },
   );
-
   if (!completed) {
-    const current = await deps.store.findTaskById(taskId);
-    return { status: current?.status ?? "failed", processed: false };
+    return { status: await currentStatus(deps, taskId, verifying.status), processed: true };
   }
 
   return { status: "completed", processed: true };

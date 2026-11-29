@@ -23,6 +23,13 @@ enum TaskMode {
   debug
 }
 
+enum MessageRole {
+  system
+  user
+  assistant
+  tool
+}
+
 enum TaskStatus {
   queued
   planning
@@ -110,6 +117,7 @@ model Task {
   errorCode    String?
   errorMessage String?      @db.Text
   eventSeq     Int          @default(0)
+  messageSeq   Int          @default(0)
   queuedAt     DateTime     @default(now())
   startedAt    DateTime?
   completedAt  DateTime?
@@ -119,6 +127,8 @@ model Task {
   project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   createdBy    User         @relation(fields: [createdById], references: [id])
   events       TaskEvent[]
+  messages     Message[]
+  usage        TaskUsage?
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId, createdAt])
@@ -137,4 +147,32 @@ model TaskEvent {
 
   @@unique([taskId, seq])
   @@index([taskId, seq])
+}
+
+model Message {
+  id           String      @id @default(uuid()) @db.Uuid
+  taskId       String      @db.Uuid
+  seq          Int
+  role         MessageRole
+  content      String      @db.Text
+  toolCalls    Json?
+  toolCallId   String?
+  provider     String?
+  model        String?
+  inputTokens  Int?
+  outputTokens Int?
+  createdAt    DateTime    @default(now())
+  task         Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, seq])
+  @@index([taskId, seq])
+}
+
+model TaskUsage {
+  taskId       String   @id @db.Uuid
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  modelCalls   Int      @default(0)
+  updatedAt    DateTime @updatedAt
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
 }

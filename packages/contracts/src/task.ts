@@ -89,6 +89,8 @@ export const TaskEventTypeSchema = z.enum([
   "task.queued",
   "task.status_changed",
   "agent.started",
+  "agent.message",
+  "agent.usage",
   "plan.created",
   "tool.requested",
   "approval.required",

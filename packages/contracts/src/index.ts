@@ -1,19 +1,15 @@
 import { z } from "zod";
+import type { ToolCall, ToolDefinition } from "./agent.js";
 
+export * from "./agent.js";
 export * from "./task.js";
 
-export const ToolCallSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  arguments: z.record(z.string(), z.unknown()),
+export const AgentMessageSchema = z.object({
+  role: z.enum(["system", "user", "assistant", "tool"]),
+  content: z.string(),
+  toolCallId: z.string().optional(),
 });
-export type ToolCall = z.infer<typeof ToolCallSchema>;
-
-export interface AgentMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: string;
-  toolCallId?: string;
-}
+export type AgentMessage = z.infer<typeof AgentMessageSchema>;
 
 export interface ModelRequest {
   model: string;
@@ -30,22 +26,10 @@ export interface ModelResponse {
   usage?: { inputTokens: number; outputTokens: number };
 }
 
-export interface ToolDefinition {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-}
-
 export interface ToolContext {
   taskId: string;
   projectId: string;
   userId: string;
   workspaceId: string;
   signal: AbortSignal;
-}
-
-export interface ToolResult {
-  ok: boolean;
-  output?: unknown;
-  error?: { code: string; message: string };
 }

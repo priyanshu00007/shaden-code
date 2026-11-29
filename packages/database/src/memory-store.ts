@@ -1,18 +1,21 @@
 import { randomUUID } from "node:crypto";
 import type { TaskEventType, TaskMode, TaskStatus } from "@devmind/contracts";
 import type {
+  AppendMessageInput,
   CreateAccountInput,
   CreateProjectInput,
   CreateTaskInput,
   DataStore,
   ListTasksFilter,
   MembershipRole,
+  MessageRecord,
   OrganizationSummary,
   ProjectRecord,
   SessionRecord,
   TaskEventRecord,
   TaskListPage,
   TaskRecord,
+  TaskUsageRecord,
   UpdateProjectInput,
   UpdateTaskStatusInput,
   UserRecord,
@@ -55,6 +58,8 @@ export function createMemoryStore(): MemoryStore {
   const projects: ProjectRecord[] = [];
   const tasks: TaskRecord[] = [];
   const events: TaskEventRecord[] = [];
+  const messages: MessageRecord[] = [];
+  const usage = new Map<string, TaskUsageRecord>();
   const now = () => new Date();
 
   function organizationFor(userId: string): OrganizationSummary[] {
@@ -246,6 +251,12 @@ export function createMemoryStore(): MemoryStore {
             events.splice(eventIndex, 1);
           }
         }
+        for (let messageIndex = messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+          if (messages[messageIndex]?.taskId === taskId) {
+            messages.splice(messageIndex, 1);
+          }
+        }
+        usage.delete(taskId);
       }
       return true;
     },
@@ -275,6 +286,7 @@ export function createMemoryStore(): MemoryStore {
         errorCode: null,
         errorMessage: null,
         eventSeq: 1,
+        messageSeq: 0,
         queuedAt: timestamp,
         startedAt: null,
         completedAt: null,
@@ -394,6 +406,67 @@ export function createMemoryStore(): MemoryStore {
         .sort((a, b) => a.seq - b.seq)
         .slice(0, limit)
         .map((event) => ({ ...event }));
+    },
+
+    async appendMessage(input: AppendMessageInput) {
+      const task = tasks.find((item) => item.id === input.taskId);
+      if (!task) {
+        throw new Error(`Task ${input.taskId} not found`);
+      }
+
+      const seq =
+        messages
+          .filter((message) => message.taskId === input.taskId)
+          .reduce((max, message) => Math.max(max, message.seq), 0) + 1;
+
+      const message: MessageRecord = {
+        id: randomUUID(),
+        taskId: input.taskId,
+        seq,
+        role: input.role,
+        content: input.content,
+        toolCalls: input.toolCalls,
+        toolCallId: input.toolCallId,
+        provider: input.provider,
+        model: input.model,
+        inputTokens: input.inputTokens,
+        outputTokens: input.outputTokens,
+        createdAt: now(),
+      };
+      messages.push(message);
+      task.messageSeq = seq;
+      return { ...message };
+    },
+
+    async listMessages(taskId: string, afterSeq: number, limit: number) {
+      return messages
+        .filter((message) => message.taskId === taskId && message.seq > afterSeq)
+        .sort((a, b) => a.seq - b.seq)
+        .slice(0, limit)
+        .map((message) => ({ ...message }));
+    },
+
+    async recordTaskUsage(input: {
+      taskId: string;
+      inputTokens: number;
+      outputTokens: number;
+      modelCalls: number;
+    }) {
+      const existing = usage.get(input.taskId);
+      const next: TaskUsageRecord = {
+        taskId: input.taskId,
+        inputTokens: (existing?.inputTokens ?? 0) + input.inputTokens,
+        outputTokens: (existing?.outputTokens ?? 0) + input.outputTokens,
+        modelCalls: (existing?.modelCalls ?? 0) + input.modelCalls,
+        updatedAt: now(),
+      };
+      usage.set(input.taskId, next);
+      return { ...next };
+    },
+
+    async findTaskUsage(taskId: string) {
+      const record = usage.get(taskId);
+      return record ? { ...record } : null;
     },
 
     seedTaskStatus(taskId: string, status: TaskStatus) {

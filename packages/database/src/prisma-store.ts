@@ -1,11 +1,13 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import type { TaskEventType, TaskMode, TaskStatus } from "@devmind/contracts";
+import type { TaskEventType, TaskMode, TaskStatus, ToolCall } from "@devmind/contracts";
 import type {
+  AppendMessageInput,
   CreateAccountInput,
   CreateProjectInput,
   CreateTaskInput,
   DataStore,
   ListTasksFilter,
+  MessageRecord,
   OrganizationSummary,
   ProjectRecord,
   PublicUser,
@@ -13,6 +15,7 @@ import type {
   TaskEventRecord,
   TaskListPage,
   TaskRecord,
+  TaskUsageRecord,
   UpdateProjectInput,
   UpdateTaskStatusInput,
   UserRecord,
@@ -31,12 +34,52 @@ type TaskRow = {
   errorCode: string | null;
   errorMessage: string | null;
   eventSeq: number;
+  messageSeq: number;
   queuedAt: Date | null;
   startedAt: Date | null;
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
+
+type MessageRow = {
+  id: string;
+  taskId: string;
+  seq: number;
+  role: string;
+  content: string;
+  toolCalls: Prisma.JsonValue;
+  toolCallId: string | null;
+  provider: string | null;
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  createdAt: Date;
+};
+
+function toToolCalls(value: Prisma.JsonValue): ToolCall[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  return value as ToolCall[];
+}
+
+function toMessageRecord(row: MessageRow): MessageRecord {
+  return {
+    id: row.id,
+    taskId: row.taskId,
+    seq: row.seq,
+    role: row.role as MessageRecord["role"],
+    content: row.content,
+    toolCalls: toToolCalls(row.toolCalls),
+    toolCallId: row.toolCallId,
+    provider: row.provider,
+    model: row.model,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    createdAt: row.createdAt,
+  };
+}
 
 type TaskEventRow = {
   id: string;
@@ -61,6 +104,7 @@ function toTaskRecord(row: TaskRow): TaskRecord {
     errorCode: row.errorCode,
     errorMessage: row.errorMessage,
     eventSeq: row.eventSeq,
+    messageSeq: row.messageSeq,
     queuedAt: row.queuedAt,
     startedAt: row.startedAt,
     completedAt: row.completedAt,
@@ -287,6 +331,7 @@ export class PrismaStore implements DataStore {
           status: "queued",
           idempotencyKey: input.idempotencyKey,
           eventSeq: 1,
+          messageSeq: 0,
         },
       });
 
@@ -430,5 +475,88 @@ export class PrismaStore implements DataStore {
       take: limit,
     });
     return events.map(toTaskEventRecord);
+  }
+
+  async appendMessage(input: AppendMessageInput): Promise<MessageRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.task.update({
+        where: { id: input.taskId },
+        data: { messageSeq: { increment: 1 } },
+        select: { messageSeq: true },
+      });
+
+      const message = await tx.message.create({
+        data: {
+          taskId: input.taskId,
+          seq: updated.messageSeq,
+          role: input.role,
+          content: input.content,
+          toolCalls:
+            input.toolCalls === null
+              ? Prisma.DbNull
+              : (input.toolCalls as unknown as Prisma.InputJsonValue),
+          toolCallId: input.toolCallId,
+          provider: input.provider,
+          model: input.model,
+          inputTokens: input.inputTokens,
+          outputTokens: input.outputTokens,
+        },
+      });
+
+      return toMessageRecord(message);
+    });
+  }
+
+  async listMessages(taskId: string, afterSeq: number, limit: number): Promise<MessageRecord[]> {
+    const messages = await this.prisma.message.findMany({
+      where: { taskId, seq: { gt: afterSeq } },
+      orderBy: { seq: "asc" },
+      take: limit,
+    });
+    return messages.map(toMessageRecord);
+  }
+
+  async recordTaskUsage(input: {
+    taskId: string;
+    inputTokens: number;
+    outputTokens: number;
+    modelCalls: number;
+  }): Promise<TaskUsageRecord> {
+    const usage = await this.prisma.taskUsage.upsert({
+      where: { taskId: input.taskId },
+      create: {
+        taskId: input.taskId,
+        inputTokens: input.inputTokens,
+        outputTokens: input.outputTokens,
+        modelCalls: input.modelCalls,
+      },
+      update: {
+        inputTokens: { increment: input.inputTokens },
+        outputTokens: { increment: input.outputTokens },
+        modelCalls: { increment: input.modelCalls },
+      },
+    });
+
+    return {
+      taskId: usage.taskId,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      modelCalls: usage.modelCalls,
+      updatedAt: usage.updatedAt,
+    };
+  }
+
+  async findTaskUsage(taskId: string): Promise<TaskUsageRecord | null> {
+    const usage = await this.prisma.taskUsage.findUnique({ where: { taskId } });
+    if (!usage) {
+      return null;
+    }
+    return {
+      taskId: usage.taskId,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      modelCalls: usage.modelCalls,
+      updatedAt: usage.updatedAt,
+    };
   }
 }

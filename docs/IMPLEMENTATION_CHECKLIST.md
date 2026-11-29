@@ -13,9 +13,10 @@
 - [x] Task persistence and state machine (atomic status transitions + durable seq-numbered events)
 - [x] Queue producer/worker (BullMQ; worker pipeline is a placeholder until the agent runtime lands)
 - [x] SSE event stream (Redis pub/sub + replay from `Last-Event-ID`)
-- [ ] Provider adapters
-- [ ] Agent loop with budgets
-- [ ] Tool registry
+- [x] Provider adapters (OpenAI-compatible + Ollama behind one streaming contract; fake adapter for tests)
+- [x] Agent loop with budgets (iterations, tokens, wall clock, prompt size; cancellation between steps)
+- [x] Message and usage persistence (per-task `Message` rows, aggregated `TaskUsage`)
+- [ ] Tool registry (mock `echo` tool only; real workspace tools land in Milestone 3)
 - [ ] Permission and approval engine
 - [ ] Audit trail
 
