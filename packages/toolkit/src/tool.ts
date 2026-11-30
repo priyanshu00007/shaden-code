@@ -1,5 +1,6 @@
 import type { ZodTypeAny } from "zod";
 import type { ToolDefinition } from "@devmind/contracts";
+import type { ToolPolicy } from "@devmind/policy";
 
 export interface ToolExecuteContext {
   taskId: string;
@@ -25,6 +26,7 @@ export interface Tool {
   inputSchema: ZodTypeAny;
   definition: ToolDefinition;
   timeoutMs: number;
+  policy?: ToolPolicy;
   run(input: unknown, context: ToolExecuteContext): Promise<unknown>;
 }
 
@@ -34,6 +36,7 @@ export interface DefineToolSpec<TInput> {
   inputSchema: ZodTypeAny;
   jsonSchema: Record<string, unknown>;
   timeoutMs?: number;
+  policy?: ToolPolicy;
   run(input: TInput, context: ToolExecuteContext): Promise<unknown>;
 }
 
@@ -53,6 +56,7 @@ export function defineTool<TInput>(spec: DefineToolSpec<TInput>): Tool {
       inputSchema: spec.jsonSchema,
     },
     timeoutMs: spec.timeoutMs ?? 5_000,
+    ...(spec.policy === undefined ? {} : { policy: spec.policy }),
     run: (input, context) => spec.run(input as TInput, context),
   };
 }

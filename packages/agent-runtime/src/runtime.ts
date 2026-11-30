@@ -16,6 +16,8 @@ export interface AgentBudgets {
   timeoutMs: number;
   maxOutputTokens: number;
   maxPromptChars?: number;
+  /** How often to check for cancellation while streaming. 0 disables polling. */
+  cancelPollMs?: number;
 }
 
 export interface RuntimeMessageInput {
@@ -90,6 +92,47 @@ function providerFailureCode(error: ProviderError): string {
 }
 
 export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
+  const controller = new AbortController();
+  const abort = (): void => {
+    controller.abort();
+  };
+  if (input.signal.aborted) {
+    controller.abort();
+  }
+  input.signal.addEventListener("abort", abort, { once: true });
+
+  const pollMs = input.budgets.cancelPollMs ?? 250;
+  let watcher: ReturnType<typeof setInterval> | undefined;
+  if (pollMs > 0) {
+    watcher = setInterval(() => {
+      if (controller.signal.aborted) {
+        return;
+      }
+      void input.sink
+        .isCancelled()
+        .then((cancelled) => {
+          if (cancelled) {
+            controller.abort();
+          }
+        })
+        .catch(() => {
+          // Cancellation is best-effort; a failed check must not abort the run.
+        });
+    }, pollMs);
+    watcher.unref();
+  }
+
+  try {
+    return await runAgentLoop(input, controller.signal);
+  } finally {
+    if (watcher) {
+      clearInterval(watcher);
+    }
+    input.signal.removeEventListener("abort", abort);
+  }
+}
+
+async function runAgentLoop(input: AgentRunInput, signal: AbortSignal): Promise<AgentRunResult> {
   const { budgets, sink, provider, tools } = input;
   const startedAt = Date.now();
   const messages = buildMessages({
@@ -143,7 +186,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
         `Stopped after ${iterations} model calls`,
       );
     }
-    if (input.signal.aborted || (await sink.isCancelled())) {
+    if (signal.aborted || (await sink.isCancelled())) {
       return finish("cancelled", "The task was cancelled.", "TASK_CANCELLED", null);
     }
     if (Date.now() - startedAt > budgets.timeoutMs) {
@@ -167,7 +210,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
         messages,
         tools: tools.list(),
         maxOutputTokens: budgets.maxOutputTokens,
-        signal: input.signal,
+        signal,
       })) {
         switch (event.type) {
           case "text_delta":
@@ -184,7 +227,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
         }
       }
     } catch (error) {
-      if (input.signal.aborted) {
+      if (signal.aborted) {
         return finish("cancelled", "The task was cancelled.", "TASK_CANCELLED", null);
       }
       if (error instanceof ProviderError && error.code === "aborted") {
@@ -200,6 +243,10 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
       }
       const message = error instanceof Error ? error.message : "Unknown provider failure";
       return finish("failed", "The model provider call failed.", "PROVIDER_ERROR", message);
+    }
+
+    if (signal.aborted) {
+      return finish("cancelled", "The task was cancelled.", "TASK_CANCELLED", null);
     }
 
     if (usage) {
@@ -249,7 +296,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
     }
 
     for (const call of toolCalls) {
-      if (input.signal.aborted || (await sink.isCancelled())) {
+      if (signal.aborted || (await sink.isCancelled())) {
         return finish("cancelled", "The task was cancelled.", "TASK_CANCELLED", null);
       }
 
@@ -264,7 +311,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
         projectId: input.projectId,
         // Workspaces arrive in Milestone 3; the task id scopes this run.
         workspaceId: input.taskId,
-        signal: input.signal,
+        signal,
       });
 
       const content = JSON.stringify(

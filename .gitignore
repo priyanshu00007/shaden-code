@@ -5,5 +5,6 @@ dist/
 !.env.example
 .turbo/
 coverage/
+.workspaces/
 .DS_Store
 *.log

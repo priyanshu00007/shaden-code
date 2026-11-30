@@ -190,6 +190,62 @@ describe("agent runtime", () => {
     expect(events.map((event) => event.type)).toEqual(["agent.started"]);
   });
 
+  it("aborts an in-flight provider call when the task is cancelled", async () => {
+    const messages: RuntimeMessageInput[] = [];
+    let cancelled = false;
+    const sink: AgentSink = {
+      async appendMessage(message) {
+        messages.push(message);
+      },
+      async recordUsage() {},
+      async emit() {},
+      async isCancelled() {
+        return cancelled;
+      },
+    };
+
+    let abortObserved = false;
+    const provider: ProviderAdapter = {
+      id: "fake",
+      model: "fake-model",
+      async *streamChat(request) {
+        yield { type: "text_delta", text: "partial answer" };
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 5_000);
+          timer.unref();
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              abortObserved = true;
+              clearTimeout(timer);
+              reject(new ProviderError("aborted", "aborted by cancellation"));
+            },
+            { once: true },
+          );
+        });
+        yield { type: "finished", finishReason: "completed" };
+      },
+    };
+
+    const startedAt = Date.now();
+    const timer = setTimeout(() => {
+      cancelled = true;
+    }, 30);
+    timer.unref();
+
+    const result = await runAgent({
+      ...baseInput,
+      provider,
+      sink,
+      budgets: { ...budgets, cancelPollMs: 10 },
+    });
+
+    expect(result).toMatchObject({ status: "cancelled", errorCode: "TASK_CANCELLED" });
+    expect(abortObserved).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(messages.map((message) => message.role)).toEqual(["user"]);
+  });
+
   it("fails cleanly when the provider is not configured", async () => {
     const { sink } = createSink();
     const provider: ProviderAdapter = {

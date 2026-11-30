@@ -87,12 +87,18 @@ importers:
       '@devmind/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@devmind/policy':
+        specifier: workspace:*
+        version: link:../../packages/policy
       '@devmind/providers':
         specifier: workspace:*
         version: link:../../packages/providers
       '@devmind/toolkit':
         specifier: workspace:*
         version: link:../../packages/toolkit
+      '@devmind/workspace':
+        specifier: workspace:*
+        version: link:../../packages/workspace
       bullmq:
         specifier: ^5.34.0
         version: 5.81.6
@@ -166,6 +172,19 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  packages/policy:
+    dependencies:
+      zod:
+        specifier: ^3.24.0
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
   packages/providers:
     dependencies:
       '@devmind/contracts':
@@ -187,9 +206,24 @@ importers:
       '@devmind/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@devmind/policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@devmind/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       zod:
         specifier: ^3.24.0
         version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+
+  packages/workspace:
     devDependencies:
       '@types/node':
         specifier: ^22.13.0

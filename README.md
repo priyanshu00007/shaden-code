@@ -74,8 +74,14 @@ The worker runs a bounded agent loop through `@devmind/agent-runtime` and a prov
 | `AGENT_MAX_TOTAL_TOKENS` | per-task token budget | `40000` |
 | `AGENT_TIMEOUT_MS` | per-task wall clock budget | `120000` |
 | `AGENT_MAX_PROMPT_CHARS` | context budget | `24000` |
+| `AGENT_PROVIDER_MAX_ATTEMPTS` | attempts for retryable provider errors (429/5xx) | `3` |
+| `AGENT_PROVIDER_RETRY_BASE_MS` | backoff base delay (doubles per attempt) | `500` |
 
-`AGENT_PROVIDER=fake` is a deterministic test double with no network access and is rejected when `NODE_ENV=production`. Without a key or a running Ollama, tasks fail with `PROVIDER_NOT_CONFIGURED` instead of hanging. The only tool registered today is the side-effect-free `echo` mock; real tools, permissions and sandbox verification arrive in Milestones 3 and 4.
+`AGENT_PROVIDER=fake` is a deterministic test double with no network access and is rejected when `NODE_ENV=production`. Without a key or a running Ollama, tasks fail with `PROVIDER_NOT_CONFIGURED` instead of hanging.
+
+### Milestone 3 workspace tools
+
+Each task gets a workspace under `WORKSPACE_ROOT/<taskId>` (default `./.workspaces`). The worker registers `list_files`, `read_file`, `search_files`, `write_file` and `apply_patch` alongside the `echo` mock. All paths are confined to the task root with traversal and symlink-escape checks, all reads and writes are size-bounded, and every call passes schema validation plus a deny-by-default policy check with an audit record. High/critical tools require human approval, which is currently denied because no approval UI exists. There is no shell, git-write, network or secret tool. Sandbox execution and independent verification arrive in Milestone 4.
 
 `POST /api/v1/tasks` accepts an optional `idempotency-key` header. The SSE stream requires the same bearer token and supports `Last-Event-ID` resume.
 
@@ -85,8 +91,8 @@ Follow `docs/BUILD_ROADMAP.md` in order:
 1. ~~Persistence for projects/tasks/conversations~~ (Milestone 1: tasks, events, messages and usage are durable)
 2. ~~Model-provider adapters~~ (Milestone 2: OpenAI-compatible + Ollama adapters, normalized streaming contract)
 3. ~~Agent loop with bounded iterations~~ (Milestone 2: iteration, token, time and prompt budgets)
-4. Tool registry and permission checks (mock `echo` tool only for now); workspace tools next
-5. Workspace abstraction
+4. ~~Tool registry and permission checks~~ (Milestone 3: schema validation, scopes, approval state and audit records)
+5. ~~Workspace abstraction~~ (Milestone 3: path-safe local workspace with bounded file tools)
 6. Isolated sandbox execution
 7. Verification and review
 8. UI and multi-agent orchestration
@@ -107,11 +113,9 @@ packages/database        Prisma schema, migrations, DataStore + in-memory test s
 packages/providers       Provider adapters (OpenAI-compatible, Ollama, fake) + config
 packages/toolkit         Tool definitions, registry, validation, timeouts, mock echo tool
 packages/agent-runtime   Context assembly and the bounded agent loop
-packages/agent-runtime   Agent loop (next implementation)
-packages/providers       Provider adapters (next implementation)
-packages/toolkit         Tool registry and tools (next implementation)
-packages/policy          Permissions and approval policy (next implementation)
-packages/workspace       Repository/workspace abstraction (next implementation)
+packages/policy          Deny-by-default scopes, risk classes, approval state and audit records
+packages/workspace       Path-safe local workspace abstraction
+packages/toolkit         Tool registry, validation, timeouts and workspace tools
 packages/verification    Test/build/review orchestration (next implementation)
 docs/                    Product and engineering documents
 skills/                  Example reusable agent skills

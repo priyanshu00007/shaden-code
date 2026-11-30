@@ -16,14 +16,14 @@
 - [x] Provider adapters (OpenAI-compatible + Ollama behind one streaming contract; fake adapter for tests)
 - [x] Agent loop with budgets (iterations, tokens, wall clock, prompt size; cancellation between steps)
 - [x] Message and usage persistence (per-task `Message` rows, aggregated `TaskUsage`)
-- [ ] Tool registry (mock `echo` tool only; real workspace tools land in Milestone 3)
-- [ ] Permission and approval engine
-- [ ] Audit trail
+- [x] Tool registry (schema validation, timeouts, `echo` + workspace tools)
+- [x] Permission and approval engine (deny-by-default scopes, risk classes, approval state; no approval UI yet)
+- [ ] Durable audit trail (in-memory audit records exist; persistence pending)
 
 ## Coding capabilities
-- [ ] Workspace path safety
-- [ ] Read/list/search tools
-- [ ] Write/patch tools
+- [x] Workspace path safety (root confinement, traversal and symlink-escape checks)
+- [x] Read/list/search tools
+- [x] Write/patch tools (bounded writes, unique-block patch)
 - [ ] Git status/diff
 - [ ] Sandbox execution
 - [ ] Test/lint/typecheck/build

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import path from "node:path";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { pino, type Logger } from "pino";
@@ -9,8 +10,11 @@ import {
   TaskJobDataSchema,
   type ProviderAdapter,
 } from "@devmind/contracts";
+import { withProviderRetry } from "@devmind/agent-runtime";
 import { createProviderFromConfig } from "@devmind/providers";
-import { ToolRegistry, echoTool } from "@devmind/toolkit";
+import { ToolRegistry, createWorkspaceTools, echoTool } from "@devmind/toolkit";
+import { InMemoryAuditLog, createPolicyGuard, denyAllApprovals } from "@devmind/policy";
+import { LocalWorkspace } from "@devmind/workspace";
 import { createPrismaClient, PrismaStore } from "@devmind/database";
 import { parseWorkerEnv, type WorkerEnv } from "./env.js";
 import { createRedisTaskEventPublisher } from "./events.js";
@@ -55,8 +59,11 @@ function resolveProvider(config: WorkerEnv, log: Logger): ProviderAdapter {
   }
 }
 
-const provider = resolveProvider(env, logger);
-const tools = new ToolRegistry([echoTool]);
+const provider = withProviderRetry(resolveProvider(env, logger), {
+  maxAttempts: env.AGENT_PROVIDER_MAX_ATTEMPTS,
+  baseDelayMs: env.AGENT_PROVIDER_RETRY_BASE_MS,
+});
+const auditLog = new InMemoryAuditLog();
 
 const prisma = createPrismaClient(env.DATABASE_URL);
 const store = new PrismaStore(prisma);
@@ -78,6 +85,15 @@ const worker = new Worker(
 
     const data = TaskJobDataSchema.parse(job.data);
     logger.info({ taskId: data.taskId, jobId: job.id }, "processing task");
+
+    const workspace = await LocalWorkspace.create(path.resolve(env.WORKSPACE_ROOT, data.taskId));
+    const guard = createPolicyGuard({
+      grants: ["workspace:read", "workspace:write"],
+      environment: env.NODE_ENV,
+      audit: auditLog,
+      approvals: denyAllApprovals,
+    });
+    const tools = new ToolRegistry([echoTool, ...createWorkspaceTools(workspace)], guard);
 
     const result = await processTask(data.taskId, {
       store,
